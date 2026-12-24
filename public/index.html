@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0c1017">
+  <title>Soirée NBA</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><h1>Soirée NBA</h1><p class="day" id="day"></p></div>
+    <nav class="days" aria-label="Date de la soirée">
+      <span id="day-buttons"></span>
+      <input type="date" id="day-pick" aria-label="Choisir une date">
+    </nav>
+    <div class="freshness" id="freshness"></div>
+  </header>
+  <main>
+    <div id="alerts" role="status"></div>
+    <div id="games"></div>
+    <div id="filters"></div>
+    <div id="results" aria-live="off"></div>
+  </main>
+  <footer class="foot">
+    Statistiques : <a href="https://github.com/sportsdataverse/sportsdataverse-data" target="_blank" rel="noreferrer">SportsDataverse</a>, licence CC BY 4.0. Les pourcentages décrivent le passé, pas l’avenir.
+  </footer>
+  <dialog id="card" aria-labelledby="card-name"></dialog>
+  <noscript>Cette page a besoin de JavaScript.</noscript>
+</body>
+</html>

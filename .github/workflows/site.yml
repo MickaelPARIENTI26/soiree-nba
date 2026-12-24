@@ -1,0 +1,73 @@
+name: Mise à jour du site
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '17 */2 * * *' # toutes les deux heures
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: site
+  cancel-in-progress: false
+
+jobs:
+  construire:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write # enregistre les données dans la branche « donnees »
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Tester
+        if: github.event_name == 'push'
+        run: npm test
+
+      # Garder les données d'une fois à l'autre conserve l'historique des effectifs
+      # et permet de publier les dernières valeurs valides si une source est en panne.
+      - name: Reprendre les données enregistrées
+        run: |
+          mkdir -p data
+          if git ls-remote --exit-code --heads origin donnees; then
+            git fetch --depth=1 origin donnees
+            git archive FETCH_HEAD | tar -x -C data
+          else
+            code=$?
+            [ "$code" -eq 2 ] || exit "$code" # 2 : la branche n'existe pas encore
+          fi
+
+      - name: Mettre à jour et construire
+        run: npm run build
+
+      - name: Enregistrer les données
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          export GIT_INDEX_FILE="$RUNNER_TEMP/index-donnees"
+          git add --force data
+          commit=$(git commit-tree "$(git write-tree --prefix=data/)" -m 'Dernières données reçues')
+          git push --force origin "$commit:refs/heads/donnees"
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist
+
+  publier:
+    needs: construire
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.site.outputs.page_url }}
+    steps:
+      - id: site
+        uses: actions/deploy-pages@v5

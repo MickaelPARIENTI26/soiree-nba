@@ -1,0 +1,14 @@
+{
+  "name": "nba-analytics",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Statistiques NBA de la soirée, joueur par joueur",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node server/main.js --open",
+    "sync": "node server/main.js --sync-only",
+    "build": "node server/build.js",
+    "test": "node --test --test-timeout=10000"
+  }
+}
