@@ -4,7 +4,8 @@ on:
   push:
     branches: [main]
   schedule:
-    - cron: '17 */2 * * *' # toutes les deux heures
+    # Toutes les 30 minutes : GitHub saute des lancements prévus, alors on en demande plus que nécessaire.
+    - cron: '7,37 * * * *'
   workflow_dispatch:
 
 permissions: {}

@@ -4,7 +4,7 @@ Les statistiques NBA de la soirée, joueur par joueur : moyennes, seuils, 10 der
 
 **Site en ligne : <https://mickaelparienti26.github.io/soiree-nba/>**
 
-Il fonctionne sur téléphone et ordinateur. GitHub récupère les nouvelles données toutes les deux heures environ et republie le site. Le bouton **Actualiser** y recharge la dernière version publiée. Les horaires sont ceux de Jérusalem.
+Il fonctionne sur téléphone et ordinateur. GitHub est programmé pour récupérer les nouvelles données et republier le site toutes les 30 minutes, mais il peut sauter plusieurs lancements de suite : l'heure exacte n'est pas garantie. Le bouton **Actualiser** recharge la dernière version publiée. Les horaires sont ceux de Jérusalem.
 
 La même application peut aussi tourner sur ton ordinateur, sans hébergement ni compte. C'est l'objet de la suite.
 
