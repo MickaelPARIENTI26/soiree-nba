@@ -3,7 +3,7 @@
 import { createModel } from './lib/model.js';
 import { parseThreshold, statOf } from './lib/stats.js';
 import { eveningDate, formatDateLong } from './lib/time.js';
-import { createSource } from './lib/source.js';
+import { createSource, emptyText } from './lib/source.js';
 import { cardView } from './ui/card.js';
 import { h, mount } from './ui/dom.js';
 import { alerts, dayButtons, filters, freshness, gamesRow, results } from './ui/list.js';
@@ -23,7 +23,7 @@ const source = createSource({ hosted: 'hosted' in document.documentElement.datas
 let dataset = null;
 let model = null;
 let status = null;
-let busy = false;
+let busy = true; // la page s'ouvre en chargeant : elle ne sait pas encore si des données existent
 let notice = null;
 let version = null;
 let tonight = eveningDate(new Date());
@@ -79,9 +79,9 @@ function render() {
   renderTop(ctx);
   if (!model) {
     mount($('games')); mount($('filters'));
-    mount($('results'), h('section', { class: 'empty' }, h('h2', {}, busy ? 'Premier chargement des statistiques' : 'Aucune donnée disponible'),
-      h('p', {}, busy ? 'Téléchargement de la saison en cours. Quelques secondes suffisent en général.' : 'Vérifie ta connexion, puis relance la mise à jour.'),
-      !busy && h('button', { type: 'button', class: 'primary', onclick: actions.refresh }, 'Actualiser')));
+    const { title, text, retry } = emptyText({ loading: busy, status });
+    mount($('results'), h('section', { class: 'empty' }, h('h2', {}, title), h('p', {}, text),
+      retry && h('button', { type: 'button', class: 'primary', onclick: actions.refresh }, 'Actualiser')));
     return;
   }
   mount($('games'), gamesRow(ctx));
@@ -166,8 +166,10 @@ async function loadData() {
 async function follow() {
   try {
     status = await source.status();
-    busy = status.running || status.due;
+    const updating = status.running || status.due;
+    busy ||= updating;
     await loadData();
+    busy = updating;
     render();
     if (busy) {
       status = await source.sync({ auto: true });

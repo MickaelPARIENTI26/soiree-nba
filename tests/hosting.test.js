@@ -4,7 +4,7 @@ import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildSite } from '../server/build.js';
-import { createSource } from '../public/lib/source.js';
+import { createSource, emptyText } from '../public/lib/source.js';
 
 const DATA = { season: 2027, logs: [{ gameId: '0022600001', playerId: '7' }] };
 const syncOf = (data) => ({ dataset: () => data, status: () => ({ ready: Boolean(data), running: true, due: true, version: 1, lastSuccessAt: '2026-12-25T15:00:00Z', sources: [] }) });
@@ -79,4 +79,19 @@ test('hébergée, la page relit les fichiers publiés sans jamais envoyer de dem
 test('une réponse en erreur est signalée', async () => {
   const { fetch } = recorder({ ok: false, status: 503 });
   await assert.rejects(createSource({ hosted: true, fetch }).status(), /503/);
+});
+
+test('pendant le chargement, la page ne dit jamais que les données manquent', () => {
+  for (const status of [null, { ready: true }, { ready: false }]) {
+    const { title, text, short, retry } = emptyText({ loading: true, status });
+    assert.doesNotMatch(`${title} ${text} ${short}`, /[Aa]ucune|connexion/);
+    assert.equal(retry, false);
+  }
+  assert.equal(emptyText({ loading: true, status: null }).title, 'Chargement…');
+  assert.match(emptyText({ loading: true, status: { ready: false } }).text, /Téléchargement de la saison/, 'premier lancement sur l’ordinateur');
+});
+
+test('sans données une fois le chargement fini, la page le dit et propose de réessayer', () => {
+  const { title, short, retry } = emptyText({ loading: false, status: null });
+  assert.deepEqual([title, short, retry], ['Aucune donnée disponible', 'Aucune statistique', true]);
 });

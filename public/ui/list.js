@@ -1,3 +1,4 @@
+import { emptyText } from '../lib/source.js';
 import { STATS, formatAverage, formatHits, statOf } from '../lib/stats.js';
 import { addDays, daysBetween, formatDate, formatDateLong, formatDateShort, formatInstant } from '../lib/time.js';
 import { h } from './dom.js';
@@ -13,7 +14,7 @@ export function dayButtons({ state, tonight, actions }) {
 export function freshness({ status, model, busy, actions }) {
   return [
     h('p', {},
-      model?.lastCovered ? h('strong', {}, `Stats jusqu’au ${formatDate(model.lastCovered)}`) : 'Aucune statistique',
+      model?.lastCovered ? h('strong', {}, `Stats jusqu’au ${formatDate(model.lastCovered)}`) : emptyText({ loading: busy && !model, status }).short,
       status?.lastSuccessAt && h('span', {}, `Vérifié le ${formatInstant(status.lastSuccessAt)}`)),
     h('button', { type: 'button', class: 'refresh', 'data-id': 'refresh', disabled: busy, onclick: actions.refresh }, busy ? 'Mise à jour…' : 'Actualiser'),
   ];
