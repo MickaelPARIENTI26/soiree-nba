@@ -33,6 +33,7 @@ Les fichiers viennent de [SportsDataverse](https://github.com/sportsdataverse/sp
 
 ## Ce qu'il faut savoir
 
+- **Filtre de la liste.** Avec un seuil, la liste garde les joueurs qui l'ont dépassé au moins 5 fois sur leurs 10 derniers matchs, les plus réguliers d'abord. Le nombre se règle de 1 à 10, ou « Tous les joueurs ». La moyenne ne filtre pas. En tout début de saison ou de playoffs, baisse ce nombre : personne n'a encore joué assez de matchs.
 - **Pas de direct.** Les statistiques d'une soirée arrivent après publication, en général le lendemain. La date couverte est affichée en haut.
 - **Disponibilités.** Elles viennent du dernier rapport publié, souvent celui de la veille. Sans rapport, le statut est « inconnu ».
 - **Effectifs passés.** Le site enregistre les effectifs à chaque changement. Avant ton premier lancement, il les reconstitue d'après les matchs joués et le signale.

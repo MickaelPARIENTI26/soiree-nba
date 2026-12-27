@@ -31,6 +31,10 @@ export function parseThreshold(input) {
   };
 }
 
+// Nombre de réussites demandé sur les dix derniers matchs. 0 : tous les joueurs.
+export const DEFAULT_MIN_HITS = 5;
+export const parseMinHits = (input) => (/^(\d|10)$/.test(String(input ?? '')) ? Number(input) : DEFAULT_MIN_HITS);
+
 const gap = (sum, threshold, n) => sum * threshold.scale - threshold.num * n;
 
 export const exceeds = (sum, threshold, n = 1) => gap(sum, threshold, n) > 0;

@@ -63,7 +63,9 @@ button:not(:disabled):hover { border-color: var(--miss); }
 .field-error { color: var(--bad); font-size: 13px; }
 .field-error:empty { display: none; }
 .meaning { color: var(--muted); font-size: 14px; }
-.filters .meaning { margin-top: 10px; }
+.rule { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin-top: 12px; }
+.rule-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.rule-pick span { padding-inline: 4px; color: var(--muted); }
 .extra { margin-top: 14px; border-top: 1px solid var(--line); }
 .extra summary { display: flex; align-items: center; min-height: 44px; color: var(--muted); cursor: pointer; }
 .extra summary::before { content: '+'; width: 20px; font-size: 18px; }

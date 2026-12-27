@@ -39,8 +39,25 @@ test('passes > 4,5 : la fiche reste ouverte, la liste retire le joueur', () => {
   assert.ok(!ids(list(m, { stat: 'ast', threshold: T('4,5') })).includes('A'));
 });
 
-test('5 passes en 2 matchs est exclu à 2,5 et 63 en 25 est retenu', () => {
-  assert.equal(ids(list(build(), { stat: 'ast', threshold: T('2,5') })), 'AC');
+test('la liste retient cinq réussites sur les dix derniers matchs, même avec une moyenne sous le seuil', () => {
+  const view = list(build(), { stat: 'pts', threshold: T('26,5') });
+  const a = view.rows.find((r) => r.playerId === 'A');
+  assert.deepEqual([a.last10.hits, a.last10.observed], [5, 10]);
+  assert.ok(a.season.avg < 26.5);
+});
+
+test('une moyenne au-dessus du seuil ne suffit pas sans cinq réussites', () => {
+  const m = build((d) => {
+    d.players.M = 'Moyenne Trompeuse'; d.rosters[0].entries.push(['M', CHI]);
+    for (let i = 0; i < 10; i += 1) { d.games.push(game(`M${i}`, dayBefore(30 + i), CHI, DEN)); d.logs.push(log(`M${i}`, 'M', CHI, { pts: i < 4 ? 60 : 10 })); }
+  });
+  const options = { stat: 'pts', threshold: T('26,5') };
+  assert.ok(!ids(list(m, options)).includes('M'));
+  assert.ok(ids(list(m, { ...options, minHits: 4 })).includes('M'));
+});
+
+test('sans minimum, tous les joueurs restent visibles avec leur bilan', () => {
+  assert.equal(ids(list(build(), { stat: 'ast', threshold: T('2,5'), minHits: 0 })), 'ABCZ');
 });
 
 test('sélectionner Chicago – Miami exclut C, toute la soirée le rétablit', () => {
@@ -207,6 +224,31 @@ test('le tri est numérique et place les valeurs absentes à la fin', () => {
   const order = (dir) => list(m, { sort: { key: 'ast', dir } }).rows.map((r) => r.playerId).join('');
   assert.equal(order('desc'), 'ACBZ');
   assert.equal(order('asc'), 'BCAZ');
+});
+
+test('avec un seuil, les plus réguliers viennent en premier', () => {
+  const m = build((d) => {
+    d.players.S = 'Sept Matchs'; d.rosters[0].entries.push(['S', CHI]);
+    for (let i = 0; i < 7; i += 1) { d.games.push(game(`S${i}`, dayBefore(30 + i), CHI, DEN)); d.logs.push(log(`S${i}`, 'S', CHI, { ast: 9 })); }
+  });
+  const view = list(m, { stat: 'ast', threshold: T('2,5'), minHits: 0 });
+  assert.equal(view.sort.key, 'hits');
+  // C 10/10 ; S 7/7 devant A 7/10 à réussites égales ; B 1/2 ; Z n'a pas joué.
+  assert.equal(view.rows.map((r) => r.playerId).join(''), 'CSABZ');
+  assert.equal(list(m, { stat: 'ast' }).sort.key, 'season');
+  assert.equal(list(m).sort.key, 'pts');
+});
+
+test('à réussites égales, la meilleure moyenne récente passe devant', () => {
+  const m = build((d) => {
+    d.players.D = 'Aaron Dix'; d.rosters[0].entries.push(['D', CHI]);
+    d.players.E = 'Zoé Dix'; d.rosters[0].entries.push(['E', CHI]);
+    for (let i = 0; i < 10; i += 1) {
+      d.games.push(game(`D${i}`, dayBefore(30 + i), CHI, DEN));
+      d.logs.push(log(`D${i}`, 'D', CHI, { reb: 8 }), log(`D${i}`, 'E', CHI, { reb: 12 }));
+    }
+  });
+  assert.equal(list(m, { stat: 'reb', threshold: T('7,5') }).rows.map((r) => r.playerId).join(''), 'ED');
 });
 
 test('la liste fournit la régularité et le bilan contre l’adversaire', () => {

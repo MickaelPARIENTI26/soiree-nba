@@ -64,19 +64,21 @@ export function gamesRow({ state, view, model, now, tonight, actions }) {
     }));
 }
 
+const minHitsLabel = (n) => (n === 0 ? 'Tous les joueurs' : n === 10 ? 'Réussi 10 fois' : `Réussi au moins ${n} fois`);
+
 export function filters({ state, model, wide, actions }) {
   const scoped = Boolean(state.stat && state.threshold);
-  const active = [state.minHits, state.search, state.hideOut, state.phase !== 'regular'].filter(Boolean).length;
+  const active = [state.search, state.hideOut, state.phase !== 'regular'].filter(Boolean).length;
   return h('section', { class: 'filters', 'aria-label': 'Filtres' },
     statPicker({ id: 'list', stat: state.stat, threshold: state.threshold, onStat: actions.stat, onThreshold: actions.threshold, optional: true }),
-    scoped && meaning(state.stat, state.threshold),
+    scoped && h('div', { class: 'rule' },
+      h('label', { class: 'rule-pick' }, h('span', {}, 'Sur les 10 derniers matchs'),
+        h('select', { 'data-id': 'min-hits', onchange: (e) => actions.minHits(Number(e.target.value)) },
+          Array.from({ length: 11 }, (_, n) => h('option', { value: String(n), selected: state.minHits === n }, minHitsLabel(n))))),
+      meaning(state.stat, state.threshold)),
     h('details', { class: 'extra', open: wide || actions.isMoreOpen(), ontoggle: (e) => actions.moreOpen(e.target.open) },
-      h('summary', { 'data-id': 'more', hidden: wide }, `Régularité, recherche, absents${active ? ` (${active} actif${active > 1 ? 's' : ''})` : ''}`),
+      h('summary', { 'data-id': 'more', hidden: wide }, `Recherche, absents${active ? ` (${active} actif${active > 1 ? 's' : ''})` : ''}`),
     h('div', { class: 'more' },
-      h('label', { class: 'field' }, h('span', {}, 'Régularité'),
-        h('select', { 'data-id': 'min-hits', disabled: !scoped, title: scoped ? null : 'Choisis d’abord une statistique et un seuil', onchange: (e) => actions.minHits(Number(e.target.value) || null) },
-          h('option', { value: '', selected: !state.minHits }, 'Sans minimum'),
-          Array.from({ length: 10 }, (_, i) => h('option', { value: String(i + 1), selected: state.minHits === i + 1 }, `Au moins ${i + 1} sur les 10 derniers`)))),
       model.phases.length > 1 && h('label', { class: 'field' }, h('span', {}, 'Période'),
         h('select', { 'data-id': 'phase', onchange: (e) => actions.phase(e.target.value) },
           model.phases.map((p) => h('option', { value: p, selected: state.phase === p }, PHASE_LABELS[p])))),
@@ -100,10 +102,10 @@ function columns(state) {
   if (!state.stat) return base;
   const t = state.threshold;
   const focus = [
-    { key: 'season', label: 'Saison', title: 'Moyenne de la saison', strong: true, cell: (r) => average(r.season, t) },
+    t && { key: 'hits', label: 'Réussites', title: 'Réussites sur les dix derniers matchs', strong: true, cell: (r) => hitMeter(r.last10) },
     { key: 'last10', label: '10 dern.', title: 'Moyenne des dix derniers matchs', cell: (r) => average(r.last10, t) },
-    t && { key: 'hits', label: 'Réussites', title: 'Dépassements du seuil sur les dix derniers matchs', cell: (r) => hitMeter(r.last10) },
-    t && { key: 'versus', label: 'Contre adv.', title: 'Dépassements contre l’adversaire du soir cette saison', cell: (r) => (r.versus.observed ? `${r.versus.hits}/${r.versus.observed}` : '—') },
+    { key: 'season', label: 'Saison', title: 'Moyenne de la saison', strong: !t, cell: (r) => average(r.season, t) },
+    t && { key: 'versus', label: 'Contre adv.', title: 'Réussites contre l’adversaire du soir cette saison', cell: (r) => (r.versus.observed ? `${r.versus.hits}/${r.versus.observed}` : '—') },
     { key: 'lastVersus', label: 'Dernière', title: 'Dernière valeur contre cet adversaire', cell: (r) => r.lastVersus ?? (r.versus.games ? 'Inconnue' : '—') },
   ].filter(Boolean);
   return [...focus, ...base];
@@ -131,8 +133,9 @@ function table({ state, view, model, actions }) {
 function compact({ state, view, model, actions }) {
   const cols = columns(state);
   const sorts = [{ key: 'name', title: 'Nom' }, ...cols];
-  // La valeur mise en avant suit le tri, sauf quand la vue par défaut (saison et réussites) la montre déjà.
-  const usual = state.stat ? ['season', 'hits', 'name'] : ['name'];
+  // La valeur mise en avant suit le tri, sauf quand la vue par défaut (réussites et moyenne récente) la montre déjà.
+  const rated = Boolean(state.stat && state.threshold);
+  const usual = rated ? ['hits', 'last10', 'name'] : state.stat ? ['season', 'name'] : ['name'];
   const shown = usual.includes(view.sort.key) ? null : cols.find((c) => c.key === view.sort.key);
   return [
     h('div', { class: 'sorter' },
@@ -142,8 +145,8 @@ function compact({ state, view, model, actions }) {
       h('button', { type: 'button', class: 'quiet', 'data-id': 'sort-dir', onclick: () => actions.sort(view.sort.key) }, view.sort.dir === 'asc' ? 'Croissant ▲' : 'Décroissant ▼')),
     h('ul', { class: 'compact' }, view.rows.map((r) => {
       const open = actions.isExpanded(r.playerId);
-      const main = shown ? shown.cell(r) : state.stat ? average(r.season, state.threshold) : average(r.averages.pts);
-      const side = shown?.label ?? (state.stat && state.threshold ? formatHits(r.last10.hits, r.last10.observed) : `${statOf(state.stat ?? 'pts').label} par match`);
+      const main = shown ? shown.cell(r) : rated ? (r.last10.observed ? `${r.last10.hits}/${r.last10.observed}` : '—') : average(r.averages[state.stat ?? 'pts']);
+      const side = shown?.label ?? (rated ? `Moyenne récente ${average(r.last10, state.threshold)}` : `${statOf(state.stat ?? 'pts').label} par match`);
       return h('li', { class: open ? 'open' : null },
         h('div', { class: 'line' },
           h('button', { type: 'button', class: 'who', 'data-id': `player-${r.playerId}`, onclick: () => actions.open(r) },
@@ -172,7 +175,7 @@ export function results(ctx) {
       h('h2', { role: 'status' }, view.rows.length === view.total ? plural(view.total, 'joueur', 'joueurs') : `${plural(view.rows.length, 'joueur', 'joueurs')} sur ${view.total}`),
       h('p', {}, notes.join(' '))),
     view.rows.length ? (wide ? table(ctx) : compact(ctx))
-      : h('section', { class: 'empty' }, h('h2', {}, 'Aucun joueur ne correspond'), h('p', {}, 'Baisse le seuil, réduis le minimum de réussites ou efface la recherche.'),
+      : h('section', { class: 'empty' }, h('h2', {}, 'Aucun joueur ne correspond'), h('p', {}, 'Baisse le seuil ou le nombre de réussites demandé, ou efface la recherche.'),
         h('button', { type: 'button', class: 'primary', 'data-id': 'empty-reset', onclick: actions.reset }, 'Réinitialiser les filtres')),
   ];
 }

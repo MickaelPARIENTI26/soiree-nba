@@ -1,7 +1,7 @@
 // État de la page et enchaînement des vues. Tous les calculs viennent de lib/model.js.
 
 import { createModel } from './lib/model.js';
-import { parseThreshold, statOf } from './lib/stats.js';
+import { DEFAULT_MIN_HITS, parseMinHits, parseThreshold, statOf } from './lib/stats.js';
 import { eveningDate, formatDateLong } from './lib/time.js';
 import { createSource, emptyText } from './lib/source.js';
 import { cardView } from './ui/card.js';
@@ -17,7 +17,7 @@ const write = (storage, key, value) => { try { storage.setItem(key, JSON.stringi
 
 const remembered = read(localStorage, 'seuils');
 const saved = read(sessionStorage, 'filtres');
-const blank = { stat: null, threshold: null, minHits: null, search: '', sort: null, phase: 'regular', hideOut: false };
+const blank = { stat: null, threshold: null, minHits: DEFAULT_MIN_HITS, search: '', sort: null, phase: 'regular', hideOut: false };
 
 const source = createSource({ hosted: 'hosted' in document.documentElement.dataset });
 let dataset = null;
@@ -34,6 +34,7 @@ const state = {
   ...blank, ...saved, date: tonight, gameId: null,
   stat: statOf(saved.stat) ? saved.stat : null,
   threshold: statOf(saved.stat) ? parseThreshold(saved.threshold) : null,
+  minHits: parseMinHits(saved.minHits),
 };
 
 const recall = (stat) => parseThreshold(remembered[stat]);
@@ -97,7 +98,7 @@ const actions = {
   stat: (stat) => update({ stat, threshold: recall(stat), sort: null }),
   threshold: (threshold) => {
     if (threshold) remember(state.stat, threshold);
-    update({ threshold, minHits: threshold ? state.minHits : null });
+    update({ threshold });
   },
   minHits: (minHits) => update({ minHits }),
   phase: (phase) => update({ phase }),

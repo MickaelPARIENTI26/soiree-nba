@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { STATS, parseThreshold, exceeds, minToExceed, summarize, formatAverage, formatHits, describeThreshold } from '../public/lib/stats.js';
+import { STATS, parseThreshold, exceeds, minToExceed, summarize, formatAverage, formatHits, describeThreshold, parseMinHits } from '../public/lib/stats.js';
 
 const t = (text) => parseThreshold(text);
 
@@ -79,4 +79,9 @@ test('les fractions gardent leur dénominateur réel', () => {
   assert.equal(formatHits(0, 0), '—');
   assert.equal(formatHits(299, 300), '299/300 · 99 %', 'jamais 100 % avec un échec');
   assert.equal(formatHits(1, 300), '1/300 · 1 %', 'jamais 0 % avec une réussite');
+});
+
+test('le minimum de réussites vaut 5, sauf choix valable entre 0 et 10', () => {
+  for (const missing of [undefined, null, '', 'x', -1, 11, 2.5]) assert.equal(parseMinHits(missing), 5);
+  for (const [input, expected] of [[0, 0], ['0', 0], [1, 1], ['7', 7], [10, 10]]) assert.equal(parseMinHits(input), expected);
 });

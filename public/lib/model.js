@@ -2,7 +2,7 @@
 // Toute vue est une analyse d'avant-match : seuls comptent les matchs terminés
 // dont la date NBA précède celle de la rencontre cible.
 
-import { STAT_KEYS, exceeds, summarize } from './stats.js';
+import { DEFAULT_MIN_HITS, STAT_KEYS, exceeds, summarize } from './stats.js';
 import { eveningDate } from './time.js';
 
 export const PHASES = ['regular', 'cup', 'playin', 'playoffs'];
@@ -109,11 +109,14 @@ export function createModel(dataset, now = new Date()) {
     minutes: (r) => r.minutes,
     season: (r) => r.season?.avg ?? null,
     last10: (r) => r.last10?.avg ?? null,
-    hits: (r) => rate(r.last10),
+    hits: (r) => (r.last10?.observed ? r.last10.hits : null),
     versus: (r) => rate(r.versus),
     lastVersus: (r) => r.lastVersus ?? null,
     ...Object.fromEntries(STAT_KEYS.map((key) => [key, (r) => r.averages[key].avg])),
   };
+
+  // Beaucoup de joueurs ont le même nombre de réussites : le pourcentage puis la moyenne récente les départagent.
+  const byForm = (a, b) => rate(a.last10) - rate(b.last10) || a.last10.avg - b.last10.avg;
 
   function sortRows(list, { key, dir }) {
     const read = sortValue[key] ?? sortValue.pts;
@@ -122,13 +125,13 @@ export function createModel(dataset, now = new Date()) {
       const x = read(a);
       const y = read(b);
       if (x === null || y === null) return (x === null) - (y === null) || a.name.localeCompare(b.name, 'fr');
-      const order = typeof x === 'string' ? x.localeCompare(y, 'fr') : x - y;
+      const order = typeof x === 'string' ? x.localeCompare(y, 'fr') : x - y || (key === 'hits' ? byForm(a, b) : 0);
       return order * sign || a.name.localeCompare(b.name, 'fr');
     });
   }
 
   function evening(options) {
-    const { date, gameId = null, stat = null, threshold = null, minHits = null, search = '', hideOut = false } = options;
+    const { date, gameId = null, stat = null, threshold = null, minHits = DEFAULT_MIN_HITS, search = '', hideOut = false } = options;
     const phase = options.phase ?? 'regular';
     const tonight = games.filter((g) => g.date === date).sort(byTip);
     const active = tonight.filter((g) => isActive(g) && (!gameId || g.id === gameId));
@@ -142,11 +145,9 @@ export function createModel(dataset, now = new Date()) {
     const kept = all.filter((r) => {
       if (wanted && !plain(r.name).includes(wanted)) return false;
       if (hideOut && r.availability?.status === 'out') return false;
-      if (!stat || !threshold) return true;
-      if (!r.season.observed || !exceeds(r.season.sum, threshold, r.season.observed)) return false;
-      return !minHits || r.last10.hits >= minHits;
+      return !stat || !threshold || r.last10.hits >= minHits;
     });
-    const sort = options.sort ?? { key: stat ? 'season' : 'pts', dir: 'desc' };
+    const sort = options.sort ?? { key: !stat ? 'pts' : threshold ? 'hits' : 'season', dir: 'desc' };
     return { games: tonight, rows: sortRows(kept, sort), total: all.length, sort, rosterSource: roster.source, rosterDate: roster.date };
   }
 
