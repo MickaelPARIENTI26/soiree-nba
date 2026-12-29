@@ -66,8 +66,9 @@ const newYorkParts = (instant) => {
   return { date: `${p.year}-${p.month}-${p.day}`, clock: `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}` };
 };
 export const newYorkDate = (instant) => newYorkParts(instant).date;
+export const newYorkClock = (instant) => newYorkParts(instant).clock;
 
-const iso = (date) => date.toISOString().replace('.000Z', 'Z');
+export const iso = (date) => date.toISOString().replace('.000Z', 'Z');
 
 function newYorkToUtc(text) {
   const clock = text.slice(0, 16);
@@ -92,7 +93,7 @@ export function normalizeTimes(rows) {
   });
 }
 
-const STATUS = { Out: 'out', Questionable: 'uncertain', Doubtful: 'uncertain', Probable: 'uncertain', Available: 'confirmed' };
+export const AVAILABILITY_STATUS = { Out: 'out', Questionable: 'uncertain', Doubtful: 'uncertain', Probable: 'uncertain', Available: 'confirmed' };
 
 // Ne garde que le dernier rapport de chaque équipe pour chaque match.
 export function createInjuryReducer() {
@@ -106,7 +107,7 @@ export function createInjuryReducer() {
       let report = latest.get(key);
       if (!report || r.report_datetime > report.at) latest.set(key, report = { at: r.report_datetime, gameId: r.game_id, players: new Map() });
       if (r.report_datetime < report.at) return;
-      if (r.person_id && STATUS[r.current_status]) report.players.set(r.person_id, { status: STATUS[r.current_status], detail: r.current_status, reason: r.reason });
+      if (r.person_id && AVAILABILITY_STATUS[r.current_status]) report.players.set(r.person_id, { status: AVAILABILITY_STATUS[r.current_status], detail: r.current_status, reason: r.reason });
     },
     result() {
       if (!seen) throw new Error('Fichier vide');

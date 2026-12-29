@@ -4,20 +4,17 @@ on:
   push:
     branches: [main]
   schedule:
-    # Toutes les 30 minutes : GitHub saute des lancements prévus, alors on en demande plus que nécessaire.
+    # Filet de sécurité : GitHub saute beaucoup de lancements prévus. Le vrai rythme vient de « relancer », plus bas.
     - cron: '7,37 * * * *'
   workflow_dispatch:
 
 permissions: {}
 
-concurrency:
-  group: site
-  cancel-in-progress: false
-
 jobs:
   construire:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    concurrency: { group: donnees, cancel-in-progress: false }
     permissions:
       contents: write # enregistre les données dans la branche « donnees »
     steps:
@@ -63,6 +60,7 @@ jobs:
     needs: construire
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    concurrency: { group: publication, cancel-in-progress: false }
     permissions:
       pages: write
       id-token: write
@@ -72,3 +70,34 @@ jobs:
     steps:
       - id: site
         uses: actions/deploy-pages@v5
+
+  # Chaque mise à jour lance la suivante. L'environnement « attente » porte un minuteur de 20 minutes,
+  # réglé dans Settings > Environments : pendant ce temps, aucune machine n'est occupée.
+  relancer:
+    needs: publier
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write # lance la mise à jour suivante
+    environment:
+      name: attente
+      deployment: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Lancer la mise à jour suivante
+        run: |
+          essayer() { "$@" || { sleep 20; "$@"; } || { sleep 60; "$@"; }; } # une panne passagère de GitHub ne doit pas arrêter la suite
+          debut=$(essayer gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID" --jq .run_started_at)
+          if [ $(( $(date +%s) - $(date -d "$debut" +%s) )) -lt 600 ]; then
+            echo "Arrêt : le minuteur de l'environnement « attente » n'est pas réglé."
+            exit 1
+          fi
+          derniere=$(essayer gh run list --workflow site.yml --limit 20 --json databaseId,conclusion --jq '[.[] | select(.conclusion != "cancelled")][0].databaseId')
+          if [ "$derniere" = "$GITHUB_RUN_ID" ]; then
+            essayer gh workflow run site.yml --ref main
+          else
+            echo "Une mise à jour plus récente prend le relais."
+          fi

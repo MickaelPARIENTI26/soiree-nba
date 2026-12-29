@@ -71,7 +71,8 @@ export function cardView({ card, state, model, actions }) {
           h('h2', { id: 'card-name' }, card.name),
           h('p', { class: 'sub' }, `${teams[card.teamId].name}, ${card.home ? 'à domicile face à' : 'à l’extérieur chez'} ${opponent.name}`),
           h('p', { class: 'sub' }, `${formatDate(game.date)}, ${tipText(game)} `, availabilityBadge(card.availability),
-            card.availability && [` rapport du ${formatInstant(card.availability.reportedAt)}`])),
+            card.availability ? ` rapport du ${formatInstant(card.availability.reportedAt)}`
+              : card.report && ` ${card.report.submitted ? 'non cité dans le rapport' : 'liste de l’équipe pas encore rendue au rapport'} du ${formatInstant(card.report.reportedAt)}`)),
         h('button', { type: 'button', class: 'close', 'data-id': 'close', 'aria-label': 'Fermer la fiche', onclick: actions.close }, '✕')),
       statPicker({ id: 'card', stat, threshold, onStat: actions.stat, onThreshold: actions.threshold, optional: false })),
     h('div', { class: 'card-body' },

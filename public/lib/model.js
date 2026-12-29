@@ -18,6 +18,9 @@ export function createModel(dataset, now = new Date()) {
   const gameById = new Map(games.map((g) => [g.id, g]));
   const rosters = [...dataset.rosters].sort((a, b) => a.date.localeCompare(b.date));
   const availability = new Map(dataset.availability.map((a) => [`${a.gameId}|${a.playerId}`, a]));
+  const reports = new Map((dataset.reports ?? []).map((r) => [`${r.gameId}|${r.teamId}`, r]));
+  const reportedAt = new Map(); // par match, l'heure du rapport utilisé
+  for (const { gameId, reportedAt: at } of [...dataset.availability, ...reports.values()]) if (at > (reportedAt.get(gameId) ?? '')) reportedAt.set(gameId, at);
 
   // Une seule ligne par match et par joueur ; l'adversaire vient des deux équipes du match.
   const rows = new Map();
@@ -102,6 +105,21 @@ export function createModel(dataset, now = new Date()) {
     return row;
   }
 
+  // Ce que l'on sait des absents de la soirée, quels que soient les filtres. L'heure est celle du rapport le plus ancien utilisé.
+  function reportSummary(active, all) {
+    const known = active.flatMap((g) => [reports.get(`${g.id}|${g.homeId}`), reports.get(`${g.id}|${g.awayId}`)]).filter(Boolean);
+    const count = (status) => all.filter((r) => r.availability?.status === status).length;
+    const at = active.map((g) => reportedAt.get(g.id)).filter(Boolean).sort()[0] ?? null;
+    return {
+      reportedAt: at,
+      url: known.find((r) => r.reportedAt === at)?.url ?? null,
+      out: count('out'),
+      uncertain: count('uncertain'),
+      pending: known.filter((r) => !r.submitted).map((r) => r.teamId),
+      teams: known.length,
+    };
+  }
+
   const rate = (s) => (s?.observed && s.hits !== null ? s.hits / s.observed : null);
   const sortValue = {
     name: (r) => r.name,
@@ -148,7 +166,7 @@ export function createModel(dataset, now = new Date()) {
       return !stat || !threshold || r.last10.hits >= minHits;
     });
     const sort = options.sort ?? { key: !stat ? 'pts' : threshold ? 'hits' : 'season', dir: 'desc' };
-    return { games: tonight, rows: sortRows(kept, sort), total: all.length, sort, rosterSource: roster.source, rosterDate: roster.date };
+    return { games: tonight, rows: sortRows(kept, sort), total: all.length, report: reportSummary(active, all), sort, rosterSource: roster.source, rosterDate: roster.date };
   }
 
   function card({ playerId, gameId, stat, threshold, phase = 'regular' }) {
@@ -165,10 +183,12 @@ export function createModel(dataset, now = new Date()) {
     const gaps = gapsBefore(playerId, game.date);
     const between = (g, a, b) => (g.homeId === a && g.awayId === b) || (g.homeId === b && g.awayId === a);
     const total = (logs) => summarize(values(logs, stat), threshold);
+    const report = reports.get(`${gameId}|${teamId}`);
     return {
       playerId, gameId, game, teamId, opponentId, home,
       name: players[playerId] ?? playerId,
       availability: availability.get(`${gameId}|${playerId}`) ?? null,
+      report: report ? { submitted: report.submitted, reportedAt: report.reportedAt } : null,
       season: total(scoped),
       last10: { summary: total(last10), logs: last10 },
       versus: {

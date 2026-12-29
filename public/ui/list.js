@@ -160,20 +160,35 @@ function compact({ state, view, model, actions }) {
   ];
 }
 
+function reportLine({ reportedAt, url, out, uncertain, pending, teams }, names) {
+  if (!reportedAt) return h('p', { class: 'report' }, h('strong', {}, 'Absents : aucun rapport publié pour ces matchs.'), ' Tous les statuts sont inconnus.');
+  const nobody = teams > 0 && pending.length === teams;
+  const text = [
+    !nobody && `${plural(out, 'absent', 'absents')}, ${plural(uncertain, 'incertain', 'incertains')}.`,
+    nobody ? 'Aucune équipe n’a encore rendu sa liste.'
+      : pending.length > 3 ? `${pending.length} équipes n’ont pas encore rendu leur liste.`
+        : pending.length > 0 && `Liste pas encore rendue : ${pending.map((id) => names[id].name).join(', ')}.`,
+    'Sans mention, le statut est inconnu.',
+  ].filter(Boolean).join(' ');
+  const title = `du ${formatInstant(reportedAt)}`;
+  return h('p', { class: 'report' },
+    h('strong', {}, 'Absents : ', url ? h('a', { href: url, target: '_blank', rel: 'noreferrer' }, `rapport officiel NBA ${title}`) : `rapport NBA ${title}`),
+    ` · ${text}`);
+}
+
 export function results(ctx) {
   const { state, view, model, wide, actions } = ctx;
   if (!view.games.length) return null;
   if (!view.total) return h('section', { class: 'empty' }, h('h2', {}, 'Aucune rencontre active'), h('p', {}, 'Les matchs de cette date sont reportés ou annulés.'));
-  const reports = view.rows.map((r) => r.availability?.reportedAt).filter(Boolean).sort();
   const notes = [
     view.rosterSource === 'rebuilt' && 'Effectif d’époque inconnu : il est reconstitué d’après les matchs joués avant cette date.',
     view.rosterSource === 'snapshot' && daysBetween(view.rosterDate, state.date) > 7 && `Effectif relevé le ${formatDate(view.rosterDate)} : un échange plus récent peut manquer.`,
-    reports.length ? `Disponibilités : dernier rapport NBA publié du ${formatInstant(reports.at(-1))}. Sans mention, le statut est inconnu.` : 'Disponibilités : aucun rapport publié pour ces matchs, tous les statuts sont inconnus.',
   ].filter(Boolean);
   return [
     h('div', { class: 'summary' },
       h('h2', { role: 'status' }, view.rows.length === view.total ? plural(view.total, 'joueur', 'joueurs') : `${plural(view.rows.length, 'joueur', 'joueurs')} sur ${view.total}`),
-      h('p', {}, notes.join(' '))),
+      notes.length > 0 && h('p', {}, notes.join(' '))),
+    reportLine(view.report, model.teams),
     view.rows.length ? (wide ? table(ctx) : compact(ctx))
       : h('section', { class: 'empty' }, h('h2', {}, 'Aucun joueur ne correspond'), h('p', {}, 'Baisse le seuil ou le nombre de réussites demandé, ou efface la recherche.'),
         h('button', { type: 'button', class: 'primary', 'data-id': 'empty-reset', onclick: actions.reset }, 'Réinitialiser les filtres')),

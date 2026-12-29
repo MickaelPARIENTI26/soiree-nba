@@ -4,7 +4,7 @@ Les statistiques NBA de la soirée, joueur par joueur : moyennes, seuils, 10 der
 
 **Site en ligne : <https://mickaelparienti26.github.io/soiree-nba/>**
 
-Il fonctionne sur téléphone et ordinateur. GitHub est programmé pour récupérer les nouvelles données et republier le site toutes les 30 minutes, mais il peut sauter plusieurs lancements de suite : l'heure exacte n'est pas garantie. Le bouton **Actualiser** recharge la dernière version publiée. Les horaires sont ceux de Jérusalem.
+Il fonctionne sur téléphone et ordinateur. GitHub récupère les nouvelles données et republie le site environ toutes les 20 à 25 minutes, sans garantie : il peut prendre du retard. Le bouton **Actualiser** recharge la dernière version publiée. Les horaires sont ceux de Jérusalem.
 
 La même application peut aussi tourner sur ton ordinateur, sans hébergement ni compte. C'est l'objet de la suite.
 
@@ -27,15 +27,17 @@ Au démarrage, puis quand tu reviens sur la page, le site vérifie les sources s
 | Calendrier | `nba_stats_schedules` |
 | Effectifs | `nba_stats_rosters` |
 | Horaires et reports | `espn_nba_schedules` |
-| Disponibilités | `nba_stats_injury_report` |
+| Disponibilités, en secours | `nba_stats_injury_report` |
 
 Les fichiers viennent de [SportsDataverse](https://github.com/sportsdataverse/sportsdataverse-data), licence CC BY 4.0. Ils sont mis à jour par des bénévoles, sans garantie d'horaire.
+
+Les absents viennent directement du **rapport officiel de la NBA**, un PDF republié tous les quarts d'heure. Si sa lecture échoue, le fichier de SportsDataverse prend le relais. Ce site est personnel, non commercial et sans lien avec la NBA.
 
 ## Ce qu'il faut savoir
 
 - **Filtre de la liste.** Avec un seuil, la liste garde les joueurs qui l'ont dépassé au moins 5 fois sur leurs 10 derniers matchs, les plus réguliers d'abord. Le nombre se règle de 1 à 10, ou « Tous les joueurs ». La moyenne ne filtre pas. En tout début de saison ou de playoffs, baisse ce nombre : personne n'a encore joué assez de matchs.
 - **Pas de direct.** Les statistiques d'une soirée arrivent après publication, en général le lendemain. La date couverte est affichée en haut.
-- **Disponibilités.** Elles viennent du dernier rapport publié, souvent celui de la veille. Sans rapport, le statut est « inconnu ».
+- **Disponibilités.** L'heure du rapport est affichée au-dessus de la liste, avec un lien vers le document de la NBA. Les équipes complètent leur liste au fil de la journée : regarde-la de nouveau juste avant le match, un forfait peut encore tomber. Un joueur sans mention n'est pas cité dans le rapport : son statut reste « inconnu ».
 - **Effectifs passés.** Le site enregistre les effectifs à chaque changement. Avant ton premier lancement, il les reconstitue d'après les matchs joués et le signale.
 - **Finale de NBA Cup et play-in.** La source ne publie pas toujours ces statistiques. La fiche indique alors un bilan incomplet.
 
@@ -68,4 +70,4 @@ Aucune bibliothèque à installer. Les tests se lancent avec `npm test`.
 - `server/` : téléchargement, contrôle des fichiers et serveur local.
 - `data/` : données locales, hors de Git.
 - `npm run build` : construit la version en ligne dans `dist/`.
-- `.github/workflows/site.yml` : mise à jour automatique du site en ligne. Les données reçues sont gardées dans la branche `donnees`.
+- `.github/workflows/site.yml` : mise à jour automatique du site en ligne. Chaque mise à jour lance la suivante après 20 minutes, délai réglé dans l'environnement `attente` du dépôt. Pour tout arrêter : onglet **Actions**, « Mise à jour du site », puis **Disable workflow**. Les données reçues sont gardées dans la branche `donnees`.

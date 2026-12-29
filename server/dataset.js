@@ -1,9 +1,10 @@
 // Assemble les sources enregistrées en un seul jeu de données pour la page.
 
+import { mergeAvailability } from './availability.js';
 import { newYorkDate } from './normalize.js';
 
 export function buildDataset(season, pieces) {
-  const { schedule, logs, rosters, rosterHistory, times, injuries } = pieces;
+  const { schedule, logs, rosters, rosterHistory, times, injuries, report } = pieces;
   if (!schedule || !logs || !rosters) return null;
   const finished = new Set(logs.data.finished);
   const timeByKey = new Map();
@@ -16,13 +17,14 @@ export function buildDataset(season, pieces) {
     const time = timeByKey.get(`${game.date}|${teams[game.homeId].abbr}|${teams[game.awayId].abbr}`);
     return { ...game, tip: time?.tip ?? null, state: final || finished.has(game.id) ? 'final' : time?.state ?? 'scheduled' };
   });
+  const players = { ...logs.data.names, ...rosters.data.names };
   return {
     season,
     teams,
     games,
-    players: { ...logs.data.names, ...rosters.data.names },
+    players,
     rosters: rosterHistory?.data ?? [{ date: newYorkDate(new Date(rosters.publishedAt ?? rosters.checkedAt)), entries: rosters.data.entries }],
     logs: logs.data.logs,
-    availability: injuries?.data ?? [],
+    ...mergeAvailability({ teams, games, players, entries: rosters.data.entries, report, injuries }),
   };
 }

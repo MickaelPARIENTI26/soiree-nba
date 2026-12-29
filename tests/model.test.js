@@ -189,6 +189,25 @@ test('la disponibilité vient du rapport du match, sinon elle est inconnue', () 
   assert.equal(ids(list(m, { hideOut: true })), 'BCZ');
 });
 
+test('la soirée résume le rapport : heure, absents, équipes en attente', () => {
+  const at = '2027-01-20T17:00:00Z';
+  const m = build((d) => {
+    d.availability.push({ gameId: TARGET, playerId: 'A', status: 'out', reportedAt: at }, { gameId: TARGET, playerId: 'B', status: 'uncertain', reportedAt: at });
+    d.reports = [{ gameId: TARGET, teamId: CHI, submitted: true, reportedAt: at, url: 'https://nba.test/r.pdf' }, { gameId: TARGET, teamId: MIA, submitted: false, reportedAt: at, url: 'https://nba.test/r.pdf' }];
+  });
+  const expected = { reportedAt: at, url: 'https://nba.test/r.pdf', out: 1, uncertain: 1, pending: [MIA], teams: 2 };
+  assert.deepEqual(list(m, { gameId: TARGET }).report, expected);
+  assert.deepEqual(list(m, { gameId: TARGET, hideOut: true, search: 'zzz' }).report, expected, 'les filtres ne changent pas le résumé');
+  assert.deepEqual(card(m, 'pts', '24,5').report, { submitted: true, reportedAt: at });
+});
+
+test('sans rapport, la soirée ne prétend rien ; l’autre source donne aussi son heure', () => {
+  assert.deepEqual(list(build()).report, { reportedAt: null, url: null, out: 0, uncertain: 0, pending: [], teams: 0 });
+  assert.equal(card(build(), 'pts', '24,5').report, null);
+  const m = build((d) => { d.availability.push({ gameId: TARGET, playerId: 'A', status: 'out', reportedAt: '2027-01-20T12:00:00Z' }, { gameId: OTHER, playerId: 'Z', status: 'out', reportedAt: '2027-01-20T17:00:00Z' }); });
+  assert.equal(list(m).report.reportedAt, '2027-01-20T12:00:00Z', 'le plus ancien des deux matchs : jamais annoncé plus frais qu’il n’est');
+});
+
 test('un relevé d’effectif ancien cède devant un match joué depuis', () => {
   const m = build((d) => {
     d.players.X = 'Échangé'; d.players.Y = 'Recruté';

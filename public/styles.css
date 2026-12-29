@@ -79,6 +79,8 @@ button:not(:disabled):hover { border-color: var(--miss); }
 
 .summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 18px; margin: 22px 0 10px; }
 .summary p { color: var(--muted); font-size: 13px; }
+.report { margin: 0 0 12px; color: var(--muted); font-size: 14px; }
+.report strong { color: var(--text); }
 .empty { display: grid; justify-items: center; gap: 10px; padding: 64px 20px; text-align: center; color: var(--muted); }
 .empty h2 { color: var(--text); }
 

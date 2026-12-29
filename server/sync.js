@@ -5,13 +5,17 @@ import { join } from 'node:path';
 import { createCsvReader } from './csv.js';
 import { buildDataset } from './dataset.js';
 import { createInjuryReducer, newYorkDate, normalizeLogs, normalizeRosters, normalizeSchedule, normalizeTimes } from './normalize.js';
-import { seasonCandidates, seasonLabel } from '../public/lib/time.js';
+import { parseReport, reportSlots } from './report.js';
+import { addDays, seasonCandidates, seasonLabel } from '../public/lib/time.js';
 
 const BASE = 'https://github.com/sportsdataverse/sportsdataverse-data/releases/download';
 const STALE_MS = 60 * 60000;
 const MIN_INTERVAL_MS = 60000;
 const TIMEOUT_MS = 5 * 60000;
 const DAY_MS = 24 * 60 * 60000;
+const REPORT_TRIES = 8; // deux heures de rapports
+const REPORT_TIMEOUT_MS = 20000; // un petit fichier : inutile de retenir le reste
+const REPORT_DAYS = 7;
 
 const collect = (normalize) => () => {
   const rows = [];
@@ -25,7 +29,9 @@ const SOURCES = [
   { key: 'times', label: 'Horaires', required: false, url: (y) => `${BASE}/espn_nba_schedules/nba_schedule_${y}.csv`, reader: collect(normalizeTimes), size: (d) => d.length },
   { key: 'injuries', label: 'Disponibilités', required: false, url: (y) => `${BASE}/nba_stats_injury_report/injury_report_${y}.csv`, reader: createInjuryReducer, size: () => 0 },
 ];
-const PIECES = [...SOURCES.map((s) => s.key), 'rosterHistory'];
+const REPORT = { key: 'report', label: 'Rapport NBA des absents', required: false };
+const STATUS_SOURCES = [...SOURCES, REPORT];
+const PIECES = [...STATUS_SOURCES.map((s) => s.key), 'rosterHistory'];
 
 class HttpError extends Error {
   constructor(status, retryAfter) {
@@ -53,7 +59,7 @@ async function writeJson(path, value) {
 }
 
 export function createSync({ dir, fetch = globalThis.fetch, now = () => new Date(), wait = (ms) => new Promise((r) => { setTimeout(r, ms); }) }) {
-  let state = { season: null, lastCheckAt: null, lastSuccessAt: null, retryAt: null, errors: {} };
+  let state = { season: null, lastCheckAt: null, lastSuccessAt: null, retryAt: null, reportRetryAt: null, errors: {} };
   let pieces = {};
   let dataset = null;
   let version = 0;
@@ -77,10 +83,10 @@ export function createSync({ dir, fetch = globalThis.fetch, now = () => new Date
     rebuild();
   }
 
-  async function request(url, etag) {
+  async function request(url, etag, timeout = TIMEOUT_MS) {
     for (let attempt = 0; ; attempt += 1) {
       try {
-        const response = await fetch(url, { headers: etag ? { 'If-None-Match': etag } : {}, signal: AbortSignal.timeout(TIMEOUT_MS) });
+        const response = await fetch(url, { headers: etag ? { 'If-None-Match': etag } : {}, signal: AbortSignal.timeout(timeout) });
         if (response.status === 304 || response.ok) return response;
         response.body?.cancel().catch(() => {}); // sans attendre : la libération peut ne jamais aboutir
         throw new HttpError(response.status, response.headers.get('retry-after'));
@@ -113,6 +119,43 @@ export function createSync({ dir, fetch = globalThis.fetch, now = () => new Date
     };
   }
 
+  // Le dernier rapport officiel publié. Le plus récent quart d'heure répond 403 tant qu'il n'est pas en ligne.
+  async function fetchReport(target) {
+    const previous = target.report;
+    const today = newYorkDate(now());
+    const plays = (date) => target.schedule.data.games.some((g) => g.date === date);
+    if (!plays(today) && !plays(addDays(today, 1))) return null;
+    const slots = reportSlots(now(), REPORT_TRIES);
+    const known = previous && previous.publishedAt <= slots[0].instant ? previous.data.at : ''; // un rapport du futur vient d'une horloge fausse
+    for (const { at, url, instant } of slots) {
+      if (at <= known) return null;
+      let response;
+      try { response = await request(url, null, REPORT_TIMEOUT_MS); } catch (error) {
+        if (error.status === 403 || error.status === 404) continue;
+        throw error;
+      }
+      const report = parseReport(Buffer.from(await response.arrayBuffer()));
+      if (report.at !== at) throw new Error('Rapport daté d’une autre heure que prévu');
+      // Une équipe sans absent disparaît du rapport : il remplace donc tout ce que l'on savait des dates qu'il couvre.
+      const covered = new Set(report.teams.map((t) => t.date));
+      const kept = (previous?.data.teams ?? []).filter((t) => t.date >= addDays(today, -REPORT_DAYS) && !covered.has(t.date));
+      return {
+        publishedAt: instant,
+        checkedAt: now().toISOString(),
+        data: { at, teams: [...kept, ...report.teams.map((t) => ({ ...t, reportedAt: instant, url }))] },
+      };
+    }
+    if (plays(today)) throw new Error('Aucun rapport publié depuis deux heures');
+    return null;
+  }
+
+  const pauseEnd = (error) => new Date(now().getTime() + Math.min(retryDelay(error.retryAfter), DAY_MS)).toISOString();
+  // Une date de pause incohérente (horloge corrigée) est ignorée.
+  function pauseLeft(until) {
+    const left = until ? new Date(until) - now() : 0;
+    return left > 0 && left <= DAY_MS;
+  }
+
   const describe = (error) => {
     if (error instanceof HttpError) return error.message;
     if (error.name === 'TimeoutError') return 'La source ne répond pas à temps';
@@ -140,6 +183,18 @@ export function createSync({ dir, fetch = globalThis.fetch, now = () => new Date
     const errors = {};
     let retryAt = null;
 
+    async function syncReport() {
+      if (pauseLeft(state.reportRetryAt)) { errors.report = describe(new HttpError(429)); return; }
+      try {
+        const piece = await fetchReport(target);
+        if (piece) await save(season, target, 'report', piece);
+        state.reportRetryAt = null;
+      } catch (error) {
+        errors.report = describe(error);
+        if (error.status === 429) state.reportRetryAt = pauseEnd(error); // la pause ne concerne que la NBA
+      }
+    }
+
     async function syncSource(source) {
       try {
         const piece = await fetchPiece(source, season, target[source.key]);
@@ -156,13 +211,13 @@ export function createSync({ dir, fetch = globalThis.fetch, now = () => new Date
           return;
         }
         errors[source.key] = describe(error);
-        if (error.status === 429) retryAt = new Date(now().getTime() + Math.min(retryDelay(error.retryAfter), DAY_MS)).toISOString();
+        if (error.status === 429) retryAt = pauseEnd(error);
       }
     }
 
     const [schedule, ...others] = SOURCES;
     await syncSource(schedule);
-    if (target.schedule && !retryAt) await Promise.all(others.map(syncSource));
+    if (target.schedule && !retryAt) await Promise.all([...others.map(syncSource), syncReport()]);
     return { season, pieces: target, errors, retryAt, usable: buildDataset(season, target) !== null };
   }
 
@@ -185,10 +240,9 @@ export function createSync({ dir, fetch = globalThis.fetch, now = () => new Date
     rebuild();
   }
 
-  // Une date de pause ou de vérification incohérente (horloge corrigée) est ignorée.
+  // Une date de vérification incohérente (horloge corrigée) est ignorée.
   function due(force) {
-    const pauseLeft = state.retryAt ? new Date(state.retryAt) - now() : 0;
-    if (pauseLeft > 0 && pauseLeft <= DAY_MS) return false;
+    if (pauseLeft(state.retryAt)) return false;
     const age = state.lastCheckAt ? now() - new Date(state.lastCheckAt) : -1;
     if (!dataset || age < 0) return true;
     return age >= (force || Object.keys(state.errors).length ? MIN_INTERVAL_MS : STALE_MS);
@@ -215,7 +269,7 @@ export function createSync({ dir, fetch = globalThis.fetch, now = () => new Date
       lastCheckAt: state.lastCheckAt,
       lastSuccessAt: state.lastSuccessAt,
       retryAt: state.retryAt,
-      sources: SOURCES.map(({ key, label, required }) => ({ key, label, required, publishedAt: pieces[key]?.publishedAt ?? null, error: state.errors[key] ?? null })),
+      sources: STATUS_SOURCES.map(({ key, label, required }) => ({ key, label, required, publishedAt: pieces[key]?.publishedAt ?? null, error: state.errors[key] ?? null })),
     }),
   };
 }

@@ -6,9 +6,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createSync } from '../server/sync.js';
 import { LOGS, SCHEDULE, ROSTERS, TIMES, INJURIES } from './csv-fixture.js';
+import { makeReport, REPORT_ROWS } from './report-fixture.js';
 
 const PUBLISHED = 'Fri, 25 Dec 2026 14:40:00 GMT';
-const FILES = { player_game_logs: LOGS, rosters: ROSTERS, 'nba_stats_schedules/nba_schedule': SCHEDULE, 'espn_nba_schedules/nba_schedule': TIMES, injury_report: INJURIES };
+const FILES = { player_game_logs: LOGS, rosters: ROSTERS, 'nba_stats_schedules/nba_schedule': SCHEDULE, 'espn_nba_schedules/nba_schedule': TIMES, injury_report: INJURIES.replaceAll('2026-12-25T1', '2026-12-25T0'), 'Injury-Report': (url) => reportAt(url) };
+
+// Le rapport demandé porte l'heure de son adresse : Injury-Report_2026-12-25_10_00AM.pdf → 12/25/26 10:00 AM.
+function reportAt(url, rows = REPORT_ROWS) {
+  const [, year, month, day, hour, minute, half] = /_20(\d\d)-(\d\d)-(\d\d)_(\d\d)_(\d\d)(AM|PM)/.exec(url);
+  return new Response(makeReport({ title: `${month}/${day}/${year} ${hour}:${minute} ${half}`, pages: [rows] }));
+}
 
 async function setup(t, { files = {}, now = '2026-12-25T15:00:00Z' } = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'nba-test-'));
@@ -18,6 +25,7 @@ async function setup(t, { files = {}, now = '2026-12-25T15:00:00Z' } = {}) {
     world.calls.push(url);
     const key = Object.keys(world.files).find((k) => url.includes(`${k}_`));
     const answer = world.files[key];
+    if (typeof answer === 'function') return answer(url);
     if (answer instanceof Response) return answer.clone();
     if (answer instanceof Error) throw answer;
     if (!url.includes(`_${world.season}.`)) return new Response('', { status: 404 });
@@ -45,7 +53,9 @@ test('la première synchronisation construit un jeu complet', async (t) => {
   assert.equal(d.games.find((g) => g.id === '0022600001').state, 'final');
   assert.deepEqual(d.rosters, [{ date: '2026-12-25', entries: [['201', '11'], ['202', '11'], ['301', '12']] }]);
   assert.equal(d.players['201'], 'Élan Test');
-  assert.equal(d.availability.length, 2);
+  assert.deepEqual(d.availability.map((a) => [a.playerId, a.status, a.reportedAt]), [['201', 'out', '2026-12-25T15:00:00Z'], ['202', 'uncertain', '2026-12-25T15:00:00Z']]);
+  assert.deepEqual(d.reports.map((r) => [r.teamId, r.submitted]), [['13', false], ['11', true]]);
+  assert.match(d.reports[0].url, /^https:\/\/ak-static\.cms\.nba\.com\/referee\/injury\/Injury-Report_2026-12-25_10_00AM\.pdf$/);
   assert.deepEqual(errorsOf(sync), []);
   assert.equal(sync.status().sources.find((s) => s.key === 'logs').publishedAt, '2026-12-25T14:40:00.000Z');
 });
@@ -79,6 +89,7 @@ test('un fichier tronqué, vide ou très réduit ne remplace pas les données va
   const sync = world.open();
   await sync.load(); await sync.run();
   const expected = sync.dataset();
+  world.files['Injury-Report'] = new Response('', { status: 403 }); // pas de nouveau rapport entre-temps
   for (const bad of [LOGS.slice(0, -30), '', LOGS.split('\n').slice(0, 2).join('\n'), LOGS.replaceAll(',2027,', ',2026,')]) {
     world.files.player_game_logs = bad;
     world.later(5);
@@ -90,11 +101,11 @@ test('un fichier tronqué, vide ou très réduit ne remplace pas les données va
 });
 
 test('la panne d’une source garde les autres à jour et reste signalée', async (t) => {
-  const world = await setup(t, { files: { injury_report: new Error('réseau coupé') } });
+  const world = await setup(t, { files: { injury_report: new Error('réseau coupé'), 'Injury-Report': new Error('réseau coupé') } });
   const sync = world.open();
   await sync.load(); await sync.run();
   assert.equal(sync.dataset().availability.length, 0);
-  assert.deepEqual(errorsOf(sync), ['injuries']);
+  assert.deepEqual(errorsOf(sync), ['injuries', 'report']);
   assert.ok(sync.status().lastSuccessAt, 'les sources obligatoires ont réussi');
 });
 
@@ -137,15 +148,15 @@ test('les actualisations rapprochées et simultanées ne multiplient pas les app
   const sync = world.open();
   await sync.load();
   await Promise.all([sync.run(), sync.run({ force: true })]);
-  assert.equal(world.calls.length, 5);
+  assert.equal(world.calls.length, 6);
   await sync.run({ force: true });
-  assert.equal(world.calls.length, 5, 'moins d’une minute');
+  assert.equal(world.calls.length, 6, 'moins d’une minute');
   world.later(30);
   await sync.run();
-  assert.equal(world.calls.length, 5, 'données vérifiées il y a moins d’une heure');
+  assert.equal(world.calls.length, 6, 'données vérifiées il y a moins d’une heure');
   world.later(40);
   await sync.run();
-  assert.equal(world.calls.length, 10);
+  assert.equal(world.calls.length, 12);
 });
 
 test('en été, sans nouveau calendrier, la saison garde son vrai nom', async (t) => {
@@ -262,4 +273,120 @@ test('un cache local abîmé est ignoré puis reconstruit', async (t) => {
   assert.equal(restarted.dataset(), null);
   await restarted.run();
   assert.equal(restarted.dataset().logs.length, 3);
+});
+
+test('un quart d’heure pas encore publié fait lire le rapport précédent', async (t) => {
+  const missing = new Response('', { status: 403 });
+  const world = await setup(t, { files: { 'Injury-Report': (url) => (url.includes('10_00AM') ? missing.clone() : reportAt(url)) } });
+  const sync = world.open();
+  await sync.load(); await sync.run();
+  assert.equal(sync.status().sources.find((s) => s.key === 'report').publishedAt, '2026-12-25T14:45:00Z');
+  const calls = world.calls.filter((u) => u.includes('Injury-Report')).length;
+  world.later(5);
+  await sync.run({ force: true });
+  assert.equal(world.calls.filter((u) => u.includes('Injury-Report')).length, calls + 1, 'le rapport déjà lu n’est pas repris');
+  assert.deepEqual(errorsOf(sync), []);
+});
+
+test('un nouveau rapport remplace l’ancien, un rapport illisible non', async (t) => {
+  const world = await setup(t);
+  const sync = world.open();
+  await sync.load(); await sync.run();
+  world.files['Injury-Report'] = (url) => reportAt(url, [REPORT_ROWS[0], ['', '', '', 'Chicago Test', 'Test, Bref', 'Out', 'Rest']]);
+  world.later(20);
+  await sync.run({ force: true });
+  const expected = [['202', 'out']];
+  assert.deepEqual(sync.dataset().availability.map((a) => [a.playerId, a.status]), expected);
+  world.files['Injury-Report'] = new Response('<html>');
+  world.later(20);
+  await sync.run({ force: true });
+  assert.deepEqual(sync.dataset().availability.map((a) => [a.playerId, a.status]), expected);
+  assert.deepEqual(errorsOf(sync), ['report']);
+});
+
+test('sans aucun rapport un jour de match, la page est prévenue ; un jour sans match, non', async (t) => {
+  const none = { 'Injury-Report': new Response('', { status: 403 }) };
+  const game = await setup(t, { files: none });
+  const sync = game.open();
+  await sync.load(); await sync.run();
+  assert.deepEqual(errorsOf(sync), ['report']);
+  for (const now of ['2026-12-24T15:00:00Z', '2026-12-28T15:00:00Z']) {
+    const quiet = await setup(t, { files: none, now });
+    const other = quiet.open();
+    await other.load(); await other.run();
+    assert.deepEqual(errorsOf(other), [], now);
+  }
+});
+
+test('le lendemain, les absences de la veille restent connues', async (t) => {
+  const world = await setup(t, { files: { injury_report: INJURIES.split('\n').slice(0, 1).join('') + '\n2027,2026-12-20T13:00:00.000000,2026-12-20,0022600001,12,301,"Test, Miami",Out,Repos' } });
+  const sync = world.open();
+  await sync.load(); await sync.run();
+  world.files['Injury-Report'] = (url) => reportAt(url, [['12/26/2026', '08:00 (ET)', 'CHI@MIA', 'Miami Test', 'Test, Miami', 'Out', 'Rest']]);
+  world.later(60 * 16);
+  await sync.run();
+  assert.deepEqual(sync.dataset().availability.filter((a) => a.gameId === '0022600002').map((a) => a.playerId), ['201', '202']);
+});
+
+test('un rapport daté du futur (horloge corrigée) n’empêche pas de lire le bon', async (t) => {
+  const world = await setup(t, { now: '2026-12-25T20:00:00Z' });
+  const sync = world.open();
+  await sync.load(); await sync.run();
+  world.now = new Date('2026-12-25T15:00:00Z');
+  await sync.run({ force: true });
+  assert.equal(sync.status().sources.find((s) => s.key === 'report').publishedAt, '2026-12-25T15:00:00Z');
+});
+
+test('une équipe retirée du rapport du jour ne garde pas ses anciens absents', async (t) => {
+  const world = await setup(t);
+  const sync = world.open();
+  await sync.load(); await sync.run();
+  world.files['Injury-Report'] = (url) => reportAt(url, [['12/25/2026', '08:00 (ET)', 'NYK@CHI', 'New York Test', '', '', 'NOT YET SUBMITTED']]);
+  world.later(20);
+  await sync.run({ force: true });
+  assert.deepEqual(sync.dataset().availability, []);
+  assert.deepEqual(sync.dataset().reports.map((r) => r.teamId), ['13']);
+});
+
+test('une pause demandée par la NBA ne bloque que son rapport, même après un redémarrage', async (t) => {
+  const world = await setup(t, { files: { 'Injury-Report': new Response('', { status: 429, headers: { 'retry-after': '7200' } }) } });
+  const sync = world.open();
+  await sync.load(); await sync.run();
+  assert.equal(sync.status().retryAt, null);
+  const asked = () => [world.calls.filter((u) => u.includes('Injury-Report')).length, world.calls.length];
+  assert.deepEqual(asked(), [1, 6]);
+  world.later(30);
+  const restarted = world.open();
+  await restarted.load(); await restarted.run({ force: true });
+  assert.deepEqual(asked(), [1, 11], 'les autres sources continuent');
+  assert.deepEqual(errorsOf(restarted), ['report']);
+  world.files['Injury-Report'] = (url) => reportAt(url);
+  world.later(100);
+  await restarted.run({ force: true });
+  assert.deepEqual(errorsOf(restarted), []);
+});
+
+test('un serveur NBA muet est abandonné vite', async (t) => {
+  const delays = [];
+  t.mock.method(AbortSignal, 'timeout', (ms) => { delays.push(ms); return new AbortController().signal; });
+  const world = await setup(t);
+  const sync = world.open();
+  await sync.load(); await sync.run();
+  assert.deepEqual(delays.filter((ms) => ms <= 20000), [20000], 'seul le rapport a un délai court');
+});
+
+test('au passage à l’heure d’hiver, l’heure du rapport reste exacte', async (t) => {
+  // Le 1er novembre 2026, 1 h 45 existe deux fois à New York : 5 h 45 puis 6 h 45 UTC.
+  const files = { 'nba_stats_schedules/nba_schedule': SCHEDULE.replace('2026-12-25', '2026-11-01') };
+  const world = await setup(t, { files, now: '2026-11-01T05:50:00Z' });
+  const sync = world.open();
+  await sync.load(); await sync.run();
+  const published = () => sync.status().sources.find((s) => s.key === 'report').publishedAt;
+  assert.equal(published(), '2026-11-01T05:45:00Z');
+  world.later(15);
+  await sync.run({ force: true });
+  assert.equal(published(), '2026-11-01T05:45:00Z', 'le fichier de 1 h, plus ancien, n’est pas repris');
+  world.later(60);
+  await sync.run({ force: true });
+  assert.equal(published(), '2026-11-01T07:00:00Z');
 });
